@@ -53,22 +53,56 @@ Open `/staff` on the restaurant's address (for example
 `https://asiaway-winterthur.vercel.app/staff`) and add it to the phone's home
 screen. Tap your name and type the PIN; the sign-in lasts 12 hours.
 
-- **Tables with orders** lists every table whose guests have put something in
-  their cart, the most recently changed first. It updates every few seconds.
+- **New orders** at the top of the board lists every table whose guests have
+  **sent** their order, or asked to **order with a waiter**, the longest
+  waiting first. The phone beeps (once you have tapped anything on the screen)
+  and the tab shows how many, e.g. "(2) Asiaway · Staff".
+- **Tables with orders** below lists every other table with something in its
+  cart, the most recently changed first: **Still choosing** (the guests have not
+  sent anything yet), **To confirm** (dishes you added and have not confirmed)
+  or **✓ Confirmed**. The board updates every few seconds.
 - Everyone at a table shares **one cart**: whatever any phone at the table adds,
   every phone there sees, and so do you.
-- Tap a table to see its list, by dish number. Change a quantity with − and +,
-  or remove a line. For a guest ordering from the printed menu, open their table
-  (under **All tables**) and add the dish by number or name.
-- Each table is served **in courses** (1. Gang, 2. Gang) or **all at once**: the
-  guests choose at the top of their cart, and you can change it on the table's
-  page. In courses, dishes start in the 1. Gang and move with one tap; drinks
-  have no course. The board shows "2nd course: n" or "All at once" per table.
-- Take the order into the till as before: nothing here reaches the kitchen.
-  Send the 1. Gang and drinks now and hold the 2. Gang; release it once the
-  1. Gang is cleared (SOP-01).
+- Tap a table to see its list, by dish number. Each dish says **n sent · to
+  confirm**, **n not sent yet** or **✓ Confirmed**. Change a quantity with −
+  and +, or remove a line. For a guest ordering from the printed menu, open
+  their table (under **All tables**) and add the dish by number or name.
+- Guests choose for each dish: **1 Starter**, **2 Main course** or **3 Dessert**
+  (each dish starts in its own; drinks have none), or the table chooses **all
+  at once**. They can type a **special request** on a dish and one for the
+  whole table; you can type them too, for a guest ordering from the printed
+  menu.
+- **Guests sending their order:** when the table is ready, a guest taps
+  **Confirm and send the order** in the cart. It appears under **New orders**.
+  Open the table, check it, and tap **Confirm the order (n sent)** (green): it
+  is confirmed and goes to the kitchen. If the guests have added dishes they
+  have not sent, they stay unconfirmed; once you have checked them with the
+  guests, **Also confirm the n not sent** confirms them too.
+- Once sent, a dish is yours to change: the guests can add more of it (which
+  waits to be sent and confirmed again) but cannot lower or remove it.
+- **Guests ordering with a waiter:** a table can just read the menu and tap
+  **Order with a waiter instead** (on the start screen or in the cart). The
+  board shows **Wants to order with a waiter**. Open the table and tap **On my
+  way**, then take the order at the table: add the dishes (or let the guests
+  add them) and tap **Confirm with the guests**.
+- **Which menu a table gets** (Winterthur) follows the day: Monday, Friday and
+  Saturday Vietnamese only; Tuesday to Thursday 1xx Vietnamese, 2xx both, 3xx
+  Thai; Sunday Thai only (`menuSchedule` in `src/config/restaurant.ts`). On a
+  table's page, **Menu for this table** sets it to Vietnamese, Thai or both for
+  those guests; only staff can, and clearing the table returns it to the plan.
+- Then enter the confirmed order in the POS, as before: this screen has no link
+  to the kitchen. Starters and drinks go now; release the main course, then
+  the dessert, as each course before it is cleared (SOP-01).
 - When the table has paid, tap **Paid — clear table**. The list empties on the
   guests' phones too, ready for the next guests.
+- **End of the day:** once every table has paid, **Clear all tables (end of
+  day)** at the bottom of the board clears every table in one step, as clearing
+  each would, and returns every table's menu to the schedule.
+- **At midnight** (Zurich time) every table still open is cleared by itself,
+  the same way, so the next day always starts with empty tables. It happens on
+  the first visit after midnight, from a guest or a staff screen; a table
+  cleared like that shows "midnight" as who cleared it. It is switched on for
+  both restaurants (`clearAtMidnight` in `src/config/restaurant.ts`).
 - **Manage tables** adds a table, sets inside or outside, or removes one (a
   table with dishes on it must be cleared first). A removed table can be
   brought back and its printed card works again.

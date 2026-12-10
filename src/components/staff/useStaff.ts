@@ -68,7 +68,21 @@ export interface TableOverview {
   tableNumber: string;
   area: 'INSIDE' | 'OUTSIDE' | null;
   isActive: boolean;
-  cart: { count: number; totalCents: number; updatedAt: string; secondCourse: number; allAtOnce: boolean } | null;
+  /** The guests asked for a waiter to order with; null once answered. */
+  waiterCalledAt: string | null;
+  cart: {
+    count: number;
+    totalCents: number;
+    updatedAt: string;
+    allAtOnce: boolean;
+    pending: number;
+    /** Sent by the guests (or added by staff), waiting for the staff to confirm. */
+    toConfirm: number;
+    /** Still being chosen by the guests: not sent yet. */
+    unsent: number;
+    sentAt: string | null;
+    confirmed: boolean;
+  } | null;
 }
 
 export interface TableCart {
@@ -77,6 +91,17 @@ export interface TableCart {
   totalCents: number;
   updatedAt: string | null;
   allAtOnce: boolean;
+  note: string | null;
+  pending: number;
+  toConfirm: number;
+  unsent: number;
+  sentAt: string | null;
+  waiterCalledAt: string | null;
+  confirmedAt: string | null;
+  confirmedBy: string | null;
+  menus: 'VIETNAMESE' | 'THAI' | 'BOTH';
+  scheduledMenus: 'VIETNAMESE' | 'THAI' | 'BOTH';
+  menuOverride: 'VIETNAMESE' | 'THAI' | 'BOTH' | null;
   lines: {
     menuItemId: string;
     dishNumber: string | null;
@@ -87,8 +112,11 @@ export interface TableCart {
     quantity: number;
     isAvailable: boolean;
     changedBy: string;
-    course: 1 | 2;
+    course: 1 | 2 | 3;
     kind: 'FOOD' | 'DRINK';
+    sentQuantity: number;
+    confirmedQuantity: number;
+    note: string | null;
   }[];
 }
 
