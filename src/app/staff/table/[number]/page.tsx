@@ -2,24 +2,28 @@
 
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useCustomer } from '../../../../components/customer/CustomerProvider';
 import { useMenu, type MenuItem } from '../../../../components/customer/useMenu';
 import { SignIn } from '../../../../components/staff/SignIn';
 import { StaffShell } from '../../../../components/staff/StaffShell';
 import {
+  minutesAgo,
   staffFetch,
   usePolling,
   useStaffSession,
   type TableCart,
 } from '../../../../components/staff/useStaff';
 import { formatMoney } from '../../../../lib/format';
+import { RESTAURANT } from '../../../../config/restaurant';
+import type { MessageKey } from '../../../../i18n';
 
 /**
  * One table, for the member of staff at it: what the guests have put in the
- * shared cart, changed line by line; dishes added for a guest ordering from
- * the printed menu; and, once the table has paid, clearing it for the next
- * guests. Read again every few seconds, so what a guest adds meanwhile shows.
+ * shared cart, changed line by line, and what they sent, to confirm for the
+ * kitchen; a call for a waiter, to answer; dishes added for a guest ordering
+ * from the printed menu; and, once the table has paid, clearing it for the
+ * next guests. Read again every few seconds, so what a guest adds shows.
  */
 export default function StaffTablePage() {
   const { session, reload } = useStaffSession();
@@ -38,12 +42,16 @@ export default function StaffTablePage() {
   );
 }
 
-type Course = 1 | 2;
+type Course = 1 | 2 | 3;
+const COURSES: readonly Course[] = [1, 2, 3];
 type Change =
   | { menuItemId: string; delta: number; course?: Course }
   | { menuItemId: string; quantity: number; course?: Course }
   | { menuItemId: string; from: Course; to: Course }
-  | { allAtOnce: boolean };
+  | { menuItemId: string; course: Course; note: string }
+  | { allAtOnce: boolean }
+  | { tableNote: string }
+  | { waiter: false };
 
 function Table() {
   const { t, locale } = useCustomer();
@@ -65,6 +73,14 @@ function Table() {
   const change = async (body: Change) => {
     setCart(await staffFetch<TableCart>(`${path}/cart?lang=${locale}`, { method: 'POST', body: JSON.stringify(body) }));
   };
+  const confirm = async (scope: 'sent' | 'all') => {
+    setCart(
+      await staffFetch<TableCart>(`${path}/confirm?lang=${locale}`, {
+        method: 'POST',
+        body: JSON.stringify({ scope }),
+      }),
+    );
+  };
 
   if (missing) {
     return (
@@ -82,6 +98,57 @@ function Table() {
         </Link>
         <h1 className="font-display text-3xl font-bold">{t('staff.table.title', { table: tableNumber })}</h1>
       </div>
+
+      {/* The guests would rather order with a waiter: say who is going. */}
+      {cart?.waiterCalledAt && (
+        <div className="space-y-2 border-l-4 border-warn-500 bg-warn-50 p-3" role="status">
+          <p className="font-semibold text-ink">
+            {t('staff.table.waiter', { table: tableNumber, ago: ago(t, cart.waiterCalledAt) })}
+          </p>
+          <button
+            type="button"
+            className="min-h-tap w-full rounded-xl bg-warn-500 px-4 py-2 font-semibold text-white"
+            onClick={() => change({ waiter: false })}
+          >
+            {t('staff.table.waiter.answer')}
+          </button>
+        </div>
+      )}
+
+      {/* Staff only: which menus this table's guests see, until it is cleared. */}
+      {cart && RESTAURANT.thaiMenu && (
+        <section className="space-y-2">
+          <h2 className="h-label">{t('staff.table.menu')}</h2>
+          <div className="grid grid-cols-2 gap-2">
+            {(['SCHEDULE', 'VIETNAMESE', 'THAI', 'BOTH'] as const).map((value) => {
+              const chosen = value === 'SCHEDULE' ? cart.menuOverride === null : cart.menuOverride === value;
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={chosen}
+                  onClick={async () =>
+                    setCart(
+                      await staffFetch<TableCart>(`${path}/menu?lang=${locale}`, {
+                        method: 'POST',
+                        body: JSON.stringify({ menus: value }),
+                      }),
+                    )
+                  }
+                  className={`min-h-tap rounded-xl border px-3 py-2 text-sm font-semibold ${
+                    value === 'SCHEDULE' ? 'col-span-2' : ''
+                  } ${chosen ? 'border-brand-600 bg-brand-600 text-white' : 'border-ink/15 bg-surface text-ink'}`}
+                >
+                  {value === 'SCHEDULE'
+                    ? t('staff.table.menu.schedule', { menu: t(`menus.${cart.scheduledMenus}` as MessageKey) })
+                    : t(`menus.${value}` as MessageKey)}
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-xs text-ink-muted">{t('staff.table.menu.hint')}</p>
+        </section>
+      )}
 
       {cart && (
         <div className="flex gap-2" role="group" aria-label={t('cart.serve.title')}>
@@ -133,6 +200,7 @@ function Table() {
                             <span className="ml-1 font-semibold text-danger-500">· {t('staff.table.soldOut')}</span>
                           )}
                         </p>
+                        <LineStatus line={line} />
                       </div>
                       <span className="font-semibold">{formatMoney(line.unitPriceCents * line.quantity)}</span>
                     </div>
@@ -154,17 +222,6 @@ function Table() {
                       >
                         +
                       </button>
-                      {!cart.allAtOnce && line.kind !== 'DRINK' && (
-                        <button
-                          type="button"
-                          className="min-h-tap rounded-xl border border-ink/15 px-3 text-sm font-semibold text-brand-700"
-                          onClick={() =>
-                            change({ menuItemId: line.menuItemId, from: line.course, to: line.course === 2 ? 1 : 2 })
-                          }
-                        >
-                          {line.course === 2 ? t('course.toFirst') : t('course.toSecond')}
-                        </button>
-                      )}
                       <button
                         type="button"
                         className="ml-auto min-h-tap px-2 text-sm text-danger-500"
@@ -172,6 +229,34 @@ function Table() {
                       >
                         {t('cart.remove')}
                       </button>
+                    </div>
+                    {!cart.allAtOnce && line.kind !== 'DRINK' && (
+                      <div className="mt-2 flex gap-2">
+                        {COURSES.map((c) => (
+                          <button
+                            key={c}
+                            type="button"
+                            aria-pressed={line.course === c}
+                            onClick={() =>
+                              line.course !== c && change({ menuItemId: line.menuItemId, from: line.course, to: c })
+                            }
+                            className={`min-h-tap flex-1 rounded-xl border px-2 text-xs font-semibold ${
+                              line.course === c
+                                ? 'border-brand-600 bg-brand-600 text-white'
+                                : 'border-ink/15 bg-surface text-ink'
+                            }`}
+                          >
+                            {c} · {t(`course.${c}` as MessageKey)}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    <div className="mt-2">
+                      <StaffNote
+                        value={line.note ?? ''}
+                        placeholder={t('cart.note.placeholder')}
+                        onSave={(note) => change({ menuItemId: line.menuItemId, course: line.course, note })}
+                      />
                     </div>
                   </li>
                 ))}
@@ -184,6 +269,21 @@ function Table() {
           </div>
         </>
       )}
+
+      {cart && (
+        <label className="block space-y-2">
+          <span className="h-label">{t('cart.note.table')}</span>
+          <StaffNote
+            value={cart.note ?? ''}
+            placeholder={t('cart.note.tablePlaceholder')}
+            onSave={(note) => change({ tableNote: note })}
+            multiline
+          />
+        </label>
+      )}
+
+      {/* Sent by the guests and checked by the staff: it goes to the kitchen. */}
+      {cart && cart.lines.length > 0 && <Confirm cart={cart} onConfirm={confirm} />}
 
       <AddDish
         courses={!(cart?.allAtOnce ?? false)}
@@ -207,21 +307,141 @@ function Table() {
   );
 }
 
-/** In courses: 1. Gang, 2. Gang, drinks. All at once: food, drinks. */
-function groupsOf(cart: TableCart, t: ReturnType<typeof useCustomer>['t']) {
+type Translate = ReturnType<typeof useCustomer>['t'];
+
+function ago(t: Translate, iso: string): string {
+  const n = minutesAgo(iso);
+  return n === 0 ? t('staff.ago.now') : t('staff.ago.minutes', { n });
+}
+
+/** Where a dish stands: sent and waiting for the staff, still being chosen, or confirmed. */
+function LineStatus({ line }: { line: TableCart['lines'][number] }) {
+  const { t } = useCustomer();
+  // Never less than confirmed: an older server answer may not know "sent" yet.
+  const sent = Math.max(line.sentQuantity ?? 0, line.confirmedQuantity);
+  const toConfirm = sent - line.confirmedQuantity;
+  const notSent = line.quantity - sent;
+  if (toConfirm === 0 && notSent === 0) {
+    return <p className="mt-0.5 text-xs font-semibold text-ok-500">✓ {t('staff.board.confirmed')}</p>;
+  }
+  return (
+    <p className="mt-0.5 flex flex-wrap gap-1">
+      {toConfirm > 0 && (
+        <span className="rounded bg-brand-600 px-1.5 text-xs font-bold text-white">
+          {t('staff.table.toConfirm', { count: toConfirm })}
+        </span>
+      )}
+      {notSent > 0 && (
+        <span className="rounded bg-surface-sunken px-1.5 text-xs font-bold text-ink-muted">
+          {t('staff.table.notSent', { count: notSent })}
+        </span>
+      )}
+    </p>
+  );
+}
+
+/**
+ * Confirming for the kitchen. What the guests sent is confirmed with one tap;
+ * what they are still choosing only once checked with them at the table (or
+ * when they would rather order with a waiter, all of it at once).
+ */
+function Confirm({ cart, onConfirm }: { cart: TableCart; onConfirm: (scope: 'sent' | 'all') => Promise<void> }) {
+  const { t } = useCustomer();
+  const [busy, setBusy] = useState(false);
+  const run = async (scope: 'sent' | 'all') => {
+    setBusy(true);
+    try {
+      await onConfirm(scope);
+    } finally {
+      setBusy(false);
+    }
+  };
+  // Green, as "confirmed" is everywhere: never mistaken for the red "Paid – clear table".
+  const primary =
+    'min-h-tap w-full rounded-xl bg-ok-500 px-4 py-4 text-base font-semibold text-white disabled:opacity-60';
+
+  if (cart.toConfirm > 0) {
+    return (
+      <div className="space-y-2">
+        <button type="button" disabled={busy} className={primary} onClick={() => run('sent')}>
+          {t('staff.table.confirmSent', { count: cart.toConfirm })}
+        </button>
+        {cart.unsent > 0 && (
+          <button
+            type="button"
+            disabled={busy}
+            className="min-h-tap w-full text-sm font-semibold text-ok-500 underline underline-offset-4"
+            onClick={() => run('all')}
+          >
+            {t('staff.table.confirmAlso', { count: cart.unsent })}
+          </button>
+        )}
+      </div>
+    );
+  }
+  if (cart.unsent > 0) {
+    return (
+      <div className="space-y-2">
+        <p className="text-center text-sm text-ink-muted">{t('staff.table.choosing')}</p>
+        <button type="button" disabled={busy} className={primary} onClick={() => run('all')}>
+          {t('staff.table.confirmAll', { count: cart.unsent })}
+        </button>
+      </div>
+    );
+  }
+  return (
+    <p className="rounded-xl bg-ok-50 p-3 text-center text-sm font-semibold text-ok-500">
+      ✓ {t('staff.table.allConfirmed', { by: cart.confirmedBy ? ` · ${cart.confirmedBy}` : '' })}
+    </p>
+  );
+}
+
+/** In courses: starter, main course, dessert, drinks. All at once: food, drinks. */
+function groupsOf(cart: TableCart, t: Translate) {
   const food = cart.lines.filter((l) => l.kind !== 'DRINK');
   const drinks = cart.lines.filter((l) => l.kind === 'DRINK');
   const groups = cart.allAtOnce
-    ? [
-        { key: 'food', title: `${t('course.food')} · ${t('cart.serve.allAtOnce')}`, lines: food },
-        { key: 'drinks', title: t('course.drinks'), lines: drinks },
-      ]
-    : [
-        { key: 'c1', title: t('course.1'), lines: food.filter((l) => l.course === 1) },
-        { key: 'c2', title: t('course.2'), lines: food.filter((l) => l.course === 2) },
-        { key: 'drinks', title: t('course.drinks'), lines: drinks },
-      ];
-  return groups.filter((g) => g.lines.length > 0);
+    ? [{ key: 'food', title: `${t('course.food')} · ${t('cart.serve.allAtOnce')}`, lines: food }]
+    : COURSES.map((c) => ({
+        key: `c${c}`,
+        title: `${c} · ${t(`course.${c}` as MessageKey)}`,
+        lines: food.filter((l) => l.course === c),
+      }));
+  return [...groups, { key: 'drinks', title: t('course.drinks'), lines: drinks }].filter((g) => g.lines.length > 0);
+}
+
+/** A request typed by the staff, saved when they leave the field. */
+function StaffNote({
+  value,
+  placeholder,
+  onSave,
+  multiline = false,
+}: {
+  value: string;
+  placeholder: string;
+  onSave: (note: string) => void;
+  multiline?: boolean;
+}) {
+  const [text, setText] = useState(value);
+  const [editing, setEditing] = useState(false);
+  useEffect(() => {
+    if (!editing) setText(value);
+  }, [value, editing]);
+  const props = {
+    value: text,
+    placeholder,
+    maxLength: multiline ? 300 : 200,
+    onFocus: () => setEditing(true),
+    onChange: (e: { target: { value: string } }) => setText(e.target.value),
+    onBlur: () => {
+      setEditing(false);
+      if (text.trim() !== value.trim()) onSave(text);
+    },
+    className: `w-full rounded-xl border px-3 py-2 text-sm ${
+      value ? 'border-brand-600 bg-brand-50 font-semibold' : 'border-ink/20 bg-surface'
+    }`,
+  };
+  return multiline ? <textarea rows={2} {...props} /> : <input type="text" {...props} />;
 }
 
 function normalise(text: string): string {
@@ -237,10 +457,11 @@ function AddDish({
   onAdd,
 }: {
   courses: boolean;
-  onAdd: (menuItemId: string, course: Course) => Promise<void>;
+  onAdd: (menuItemId: string, course: Course | undefined) => Promise<void>;
 }) {
   const { t, locale } = useCustomer();
-  const [course, setCourse] = useState<Course>(1);
+  // Undefined: the dish's own course (a starter as a starter, a dessert as a dessert).
+  const [course, setCourse] = useState<Course | undefined>(undefined);
   const { categories } = useMenu(locale);
   const [query, setQuery] = useState('');
   const [added, setAdded] = useState<string | null>(null);
@@ -265,17 +486,17 @@ function AddDish({
       {courses && (
         <div className="flex items-center gap-2 text-sm">
           <span className="text-ink-muted">{t('staff.table.addTo')}</span>
-          {([1, 2] as const).map((value) => (
+          {([undefined, 1, 2, 3] as const).map((value) => (
             <button
-              key={value}
+              key={String(value)}
               type="button"
               aria-pressed={course === value}
               onClick={() => setCourse(value)}
-              className={`min-h-tap flex-1 rounded-xl border px-3 font-semibold ${
+              className={`min-h-tap flex-1 rounded-xl border px-2 text-xs font-semibold ${
                 course === value ? 'border-brand-600 bg-brand-600 text-white' : 'border-ink/15 bg-surface text-ink'
               }`}
             >
-              {t(value === 1 ? 'course.1' : 'course.2')}
+              {value === undefined ? t('staff.table.addAuto') : `${value} · ${t(`course.${value}` as MessageKey)}`}
             </button>
           ))}
         </div>
@@ -296,7 +517,7 @@ function AddDish({
                 type="button"
                 className="flex w-full items-center gap-3 p-3 text-left"
                 onClick={async () => {
-                  await onAdd(item.id, courses ? course : 1);
+                  await onAdd(item.id, courses ? course : undefined);
                   setAdded(item.id);
                   window.setTimeout(() => setAdded(null), 1200);
                 }}

@@ -181,6 +181,8 @@ export const restaurantTables = pgTable('restaurant_tables', {
   qrTokenVersion: integer('qr_token_version').notNull().default(1),
   isActive: boolean('is_active').notNull().default(true),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  /** The menus staff set for this table's guests; null = the day's schedule. */
+  menuOverride: text('menu_override'),
 });
 
 export const tableGroups = pgTable('table_groups', {
@@ -419,6 +421,18 @@ export const tableCarts = pgTable('table_carts', {
   clearedBy: text('cleared_by'),
   /** The table wants everything served at once, no second course held back. */
   allAtOnce: boolean('all_at_once').notNull().default(false),
+  /** A special request for the whole table, from a guest or the staff. */
+  note: text('note'),
+  /** The table's request as the staff last confirmed it. */
+  confirmedNote: text('confirmed_note'),
+  confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
+  confirmedBy: text('confirmed_by'),
+  /** The table's request as the guests last sent it. */
+  sentNote: text('sent_note'),
+  /** When the guests last sent their order to the staff. */
+  sentAt: timestamp('sent_at', { withTimezone: true }),
+  /** The guests asked for a waiter to order with; null once answered. */
+  waiterCalledAt: timestamp('waiter_called_at', { withTimezone: true }),
 });
 
 export const tableCartLines = pgTable(
@@ -430,14 +444,27 @@ export const tableCartLines = pgTable(
     menuItemId: uuid('menu_item_id')
       .notNull()
       .references(() => menuItems.id),
-    /** 1 = first course (1. Gang), 2 = second (2. Gang); drinks are always 1. */
+    /** 1 = starter, 2 = main course, 3 = dessert; drinks are always 1. */
     course: smallint('course').notNull().default(1),
     quantity: integer('quantity').notNull(),
+    /** How much of the line the staff have confirmed; the rest waits. */
+    confirmedQuantity: integer('confirmed_quantity').notNull().default(0),
+    /** How much of it the guests have sent (or the staff added); the rest is still being chosen. */
+    sentQuantity: integer('sent_quantity').notNull().default(0),
+    /** A special request for this dish ("no peanuts"). */
+    note: text('note'),
     changedBy: text('changed_by').notNull(),
     addedAt: timestamp('added_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => ({ pk: primaryKey({ columns: [t.cartId, t.menuItemId, t.course] }) }),
 );
+
+/** One row per day on which every table was cleared at midnight. */
+export const dailyResets = pgTable('daily_resets', {
+  day: date('day').primaryKey(),
+  doneAt: timestamp('done_at', { withTimezone: true }).notNull().defaultNow(),
+  tablesCleared: integer('tables_cleared').notNull().default(0),
+});
 
 export const schema = {
   users,
@@ -461,4 +488,5 @@ export const schema = {
   loginAttempts,
   tableCarts,
   tableCartLines,
+  dailyResets,
 };
